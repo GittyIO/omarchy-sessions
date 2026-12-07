@@ -4,6 +4,8 @@ A unified searchable dashboard and bar widget for **Claude Code** and **Antigrav
 
 Browse your local sessions across workspaces, see which ones are currently running, jump straight to their Hyprland window or resume them in a new terminal, and declutter with pins, custom nicknames, tags, and bulk archive.
 
+![Agent Sessions overlay](preview.png)
+
 ## Features
 
 - **Bar widget** with a live badge showing how many Claude / Antigravity sessions are currently running (left-click to open the overlay, right-click to refresh).
