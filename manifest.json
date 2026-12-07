@@ -25,6 +25,30 @@
       "conversations"
     ],
     "defaultSection": "right",
-    "allowMultiple": false
+    "allowMultiple": false,
+    "defaults": {
+      "claudePermissionMode": "default",
+      "agySkipPermissions": false
+    },
+    "schema": [
+      {
+        "key": "claudePermissionMode",
+        "type": "enum",
+        "label": "Claude permission mode",
+        "options": [
+          "default",
+          "auto"
+        ],
+        "defaultValue": "default",
+        "description": "Default uses your Claude Code config. Auto passes --permission-mode auto when starting or resuming sessions."
+      },
+      {
+        "key": "agySkipPermissions",
+        "type": "boolean",
+        "label": "Antigravity skip permissions",
+        "defaultValue": false,
+        "description": "Opt-in: pass --dangerously-skip-permissions when starting or resuming Antigravity sessions."
+      }
+    ]
   }
 }

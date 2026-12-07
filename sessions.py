@@ -65,6 +65,10 @@ def default_paths() -> dict[str, Path]:
             os.environ.get("GITTYIO_SESSIONS_META")
             or (home / ".local" / "state" / "omarchy" / "gittyio-sessions.json")
         ),
+        "shell_json": Path(
+            os.environ.get("OMARCHY_SHELL_JSON")
+            or (home / ".config" / "omarchy" / "shell.json")
+        ),
     }
 
 
@@ -926,9 +930,44 @@ def save_metadata(meta_file: Path, sessions_meta: dict[str, dict[str, Any]]) -> 
         raise
 
 
+def load_launch_settings(shell_json: Path) -> dict[str, Any]:
+    defaults: dict[str, Any] = {
+        "claudePermissionMode": "default",
+        "agySkipPermissions": False,
+    }
+    if not shell_json.is_file():
+        return defaults
+    try:
+        if shell_json.stat().st_size > 512 * 1024:
+            return defaults
+        raw = json.loads(shell_json.read_text(encoding="utf-8", errors="replace"))
+    except Exception:
+        return defaults
+    if not isinstance(raw, dict):
+        return defaults
+
+    widgets = (raw.get("bar") or {}).get("widgets") if isinstance(raw.get("bar"), dict) else None
+    if not isinstance(widgets, dict):
+        return defaults
+
+    for section in ("left", "center", "right"):
+        entries = widgets.get(section)
+        if not isinstance(entries, list):
+            continue
+        for entry in entries:
+            if isinstance(entry, dict) and entry.get("id") == "gittyio.sessions":
+                mode = entry.get("claudePermissionMode")
+                if mode == "auto":
+                    defaults["claudePermissionMode"] = "auto"
+                if entry.get("agySkipPermissions") is True:
+                    defaults["agySkipPermissions"] = True
+                return defaults
+    return defaults
+
+
 def build_workspaces_list(sessions: list[dict[str, Any]], home: Path) -> list[str]:
     seen: list[str] = []
-    defaults = [home / "Work", home / "OneDrive" / "Main", home]
+    defaults = [home / "Work", home / "Projects", home / "Code", home]
     for d in defaults:
         if d.is_dir():
             s = str(d)
@@ -1183,6 +1222,8 @@ def main(argv: list[str] | None = None) -> int:
     p_focus = sub.add_parser("focus")
     p_focus.add_argument("--address", required=True)
 
+    sub.add_parser("launch-settings")
+
     args = parser.parse_args(argv)
     paths = default_paths()
     try:
@@ -1196,6 +1237,8 @@ def main(argv: list[str] | None = None) -> int:
             result = cmd_bulk_set_meta(paths, args)
         elif args.cmd == "focus":
             result = cmd_focus(args)
+        elif args.cmd == "launch-settings":
+            result = load_launch_settings(paths["shell_json"])
         else:
             raise ValueError("unknown command")
     except Exception as exc:

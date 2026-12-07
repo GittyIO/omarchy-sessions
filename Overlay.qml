@@ -69,7 +69,7 @@ Item {
     : null
   readonly property string activeWorkspace: (workspaces.length > 0 && workspaceIndex >= 0 && workspaceIndex < workspaces.length)
     ? workspaces[workspaceIndex]
-    : (homeDir + "/Work")
+    : homeDir
 
   Commons.Translations {
     id: strings

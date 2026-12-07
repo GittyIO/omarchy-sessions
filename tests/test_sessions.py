@@ -626,5 +626,71 @@ console.log('JS_OK');
         self.assertIn("JS_OK", res.stdout)
 
 
+class TestLaunchSettings(unittest.TestCase):
+    def test_defaults_when_missing_or_unconfigured(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            missing = Path(tmp) / "shell.json"
+            self.assertEqual(
+                sessions.load_launch_settings(missing),
+                {"claudePermissionMode": "default", "agySkipPermissions": False},
+            )
+
+            missing.write_text('{"bar": {"widgets": {"right": [{"id": "gittyio.sessions"}]}}}', encoding="utf-8")
+            self.assertEqual(
+                sessions.load_launch_settings(missing),
+                {"claudePermissionMode": "default", "agySkipPermissions": False},
+            )
+
+    def test_opt_in_and_rejects_untrusted_values(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = Path(tmp) / "shell.json"
+            cfg.write_text(
+                json.dumps(
+                    {
+                        "bar": {
+                            "widgets": {
+                                "right": [
+                                    {
+                                        "id": "gittyio.sessions",
+                                        "claudePermissionMode": "auto",
+                                        "agySkipPermissions": True,
+                                    }
+                                ]
+                            }
+                        }
+                    }
+                ),
+                encoding="utf-8",
+            )
+            self.assertEqual(
+                sessions.load_launch_settings(cfg),
+                {"claudePermissionMode": "auto", "agySkipPermissions": True},
+            )
+
+            # Untrusted / injected values fall back to safe defaults
+            cfg.write_text(
+                json.dumps(
+                    {
+                        "bar": {
+                            "widgets": {
+                                "right": [
+                                    {
+                                        "id": "gittyio.sessions",
+                                        "claudePermissionMode": "auto; rm -rf /",
+                                        "agySkipPermissions": "true",
+                                    }
+                                ]
+                            }
+                        }
+                    }
+                ),
+                encoding="utf-8",
+            )
+            self.assertEqual(
+                sessions.load_launch_settings(cfg),
+                {"claudePermissionMode": "default", "agySkipPermissions": False},
+            )
+
+
 if __name__ == "__main__":
     unittest.main()

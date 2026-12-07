@@ -74,7 +74,7 @@
   },
   "detail.tags": "Tags",
   "detail.noTags": "No tags yet",
-  "detail.tagPlaceholder": "Add tag (e.g. omarchy, onedrive)…",
+  "detail.tagPlaceholder": "Add tag (e.g. work, refactor)…",
   "detail.renamePlaceholder": "Custom nickname (leave empty to reset)…",
   "detail.recentContext": "Recent Context",
   "detail.noPreview": "No prompt preview available for this session.",

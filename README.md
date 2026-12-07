@@ -61,13 +61,20 @@ omarchy plugin remove gittyio.sessions
 
 This removes only the plugin. Your Claude/Antigravity conversations and your metadata file (`~/.local/state/omarchy/gittyio-sessions.json`) are left untouched.
 
+## Settings
+
+In the widget settings, or on the widget's entry in `~/.config/omarchy/shell.json`:
+
+| Setting | Default | What it does |
+|---|---|---|
+| `claudePermissionMode` | `default` | `default` uses your normal Claude Code config; `auto` passes `--permission-mode auto` when starting or resuming sessions |
+| `agySkipPermissions` | `false` | Opt-in: passes `--dangerously-skip-permissions` when starting or resuming Antigravity sessions |
+
 ## How launching works
 
-When starting or resuming sessions via `launch-session.sh`:
-- Claude Code is launched with `claude --permission-mode auto` (plus `--resume <id>` when resuming).
-- Antigravity is launched with `agy --dangerously-skip-permissions` (plus `--conversation <id>` when resuming).
+By default, sessions launch with plain `claude` (plus `--resume <id>` when resuming) or `agy` (plus `--conversation <id>` when resuming) — no permission flags are bypassed unless you explicitly opt in via the widget settings above.
 
-Sessions open via `omarchy-launch-tui` in the session's original workspace directory (falling back to `~/Work` or `$HOME`).
+Sessions open via `omarchy-launch-tui` in the session's original workspace directory (falling back to `~/Work` if it exists, or `$HOME`). The plugin never makes network requests and only reads local Claude/Antigravity conversation stores read-only.
 
 ## Development
 

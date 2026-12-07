@@ -19,21 +19,40 @@ mise_wrapper() {
   [[ ! -L $1 ]] && head -c 4096 "$1" | grep -qaE 'mise (use|x) '
 }
 
+load_launch_settings() {
+  CLAUDE_PERMISSION_MODE="default"
+  AGY_SKIP_PERMISSIONS="false"
+  local raw=""
+  raw=$(python3 "$SCRIPT_DIR/sessions.py" launch-settings 2>/dev/null || true)
+  if [[ -n $raw ]]; then
+    if [[ $raw == *'"claudePermissionMode": "auto"'* ]]; then
+      CLAUDE_PERMISSION_MODE="auto"
+    fi
+    if [[ $raw == *'"agySkipPermissions": true'* ]]; then
+      AGY_SKIP_PERMISSIONS="true"
+    fi
+  fi
+}
+
 resolve_agent_command() {
   local provider="$1"
   local session_id="${2:-}"
   local agent=""
   local -a cmd=()
 
+  load_launch_settings
+
   case "$provider" in
   agy)
     agent="agy"
-    cmd=(agy --dangerously-skip-permissions)
+    cmd=(agy)
+    [[ $AGY_SKIP_PERMISSIONS == "true" ]] && cmd+=(--dangerously-skip-permissions)
     [[ -n $session_id ]] && cmd+=(--conversation "$session_id")
     ;;
   claude)
     agent="claude"
-    cmd=(claude --permission-mode auto)
+    cmd=(claude)
+    [[ $CLAUDE_PERMISSION_MODE == "auto" ]] && cmd+=(--permission-mode auto)
     [[ -n $session_id ]] && cmd+=(--resume "$session_id")
     ;;
   *)
