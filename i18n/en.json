@@ -1,0 +1,101 @@
+{
+  "title": "Agent Sessions",
+  "header.running": {
+    "one": "%1 running",
+    "other": "%1 running"
+  },
+  "action.close": "Close",
+  "bar.tooltipIdle": "Agent Sessions — click to browse & resume",
+  "bar.tooltipRunning": {
+    "one": "Agent Sessions — %1 active session",
+    "other": "Agent Sessions — %1 active sessions"
+  },
+  "search.placeholder": "Search titles, prompts, workspaces, tags…",
+  "search.count": {
+    "one": "%1 session",
+    "other": "%1 sessions"
+  },
+  "filter.all": "All",
+  "filter.claude": "Claude",
+  "filter.agy": "Antigravity",
+  "filter.running": "Running",
+  "filter.pinned": "Pinned",
+  "filter.archived": "Archived",
+  "filter.clearTag": "Clear tag filter",
+  "filter.ageAny": "Any age",
+  "filter.ageDays": "> %1d",
+  "filter.ageTooltip": "Filter by session age (left-click cycle, right-click reset)",
+  "workspace.tooltip": "Workspace for new sessions (click to switch)",
+  "action.newClaude": "+ Claude",
+  "action.newAgy": "+ Antigravity",
+  "action.refresh": "Refresh",
+  "action.focusWindow": "Focus Window",
+  "action.resume": "Resume Session",
+  "action.resumeNewTerminal": "Open in New Terminal",
+  "action.pin": "Pin",
+  "action.unpin": "Unpin",
+  "action.rename": "Rename",
+  "action.archive": "Archive",
+  "action.unarchive": "Unarchive",
+  "action.copyId": "Copy ID",
+  "action.copied": "Copied",
+  "action.save": "Save",
+  "action.cancel": "Cancel",
+  "action.addTag": "+ Tag",
+  "action.select": "Select",
+  "action.selectTooltip": "Select multiple sessions for bulk archive",
+  "bulk.selectedCount": {
+    "one": "%1 selected",
+    "other": "%1 selected"
+  },
+  "bulk.archive": "Archive (%1)",
+  "bulk.unarchive": "Unarchive (%1)",
+  "bulk.selectAll": "Select All",
+  "bulk.selectAllTooltip": "Select all visible sessions (skips running & pinned)",
+  "bulk.clear": "Clear",
+  "badge.running": "Running",
+  "badge.runningWorkspace": "Running · WS %1",
+  "badge.pinned": "Pinned",
+  "badge.archived": "Archived",
+  "provider.claude": "Claude",
+  "provider.agy": "Antigravity",
+  "detail.originalTitle": "Original: %1",
+  "detail.workspace": "Workspace",
+  "detail.branch": "Branch",
+  "detail.activity": "Activity",
+  "detail.updated": "Updated",
+  "detail.steps": {
+    "one": "%1 step",
+    "other": "%1 steps"
+  },
+  "detail.turns": {
+    "one": "%1 message",
+    "other": "%1 messages"
+  },
+  "detail.tags": "Tags",
+  "detail.noTags": "No tags yet",
+  "detail.tagPlaceholder": "Add tag (e.g. omarchy, onedrive)…",
+  "detail.renamePlaceholder": "Custom nickname (leave empty to reset)…",
+  "detail.recentContext": "Recent Context",
+  "detail.noPreview": "No prompt preview available for this session.",
+  "detail.roleUser": "You",
+  "detail.roleAssistant": "Assistant",
+  "detail.roleSummary": "Summary",
+  "empty.none": "No Claude or Antigravity sessions found yet.",
+  "empty.noMatches": "No sessions match your current filter.",
+  "empty.selectPrompt": "Select a session to inspect its recent context and actions.",
+  "time.justNow": "Just now",
+  "time.minutesAgo": {
+    "one": "%1m ago",
+    "other": "%1m ago"
+  },
+  "time.hoursAgo": {
+    "one": "%1h ago",
+    "other": "%1h ago"
+  },
+  "time.daysAgo": {
+    "one": "%1d ago",
+    "other": "%1d ago"
+  },
+  "footer.hints": "↑↓ Navigate · Enter Focus/Resume · Space Select · Ctrl+P Pin · Ctrl+R Rename · Ctrl+E Archive · Ctrl+F Search · Esc Close"
+}

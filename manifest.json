@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 1,
+  "id": "gittyio.sessions",
+  "name": "Agent Sessions",
+  "version": "1.0.0",
+  "author": "GittyIO",
+  "license": "MIT",
+  "description": "Unified searchable dashboard for Claude and Antigravity conversations with pins, nicknames, tags, archive, live window focus, and one-click resume.",
+  "kinds": [
+    "overlay",
+    "bar-widget"
+  ],
+  "keepLoaded": true,
+  "entryPoints": {
+    "overlay": "Overlay.qml",
+    "barWidget": "BarWidget.qml"
+  },
+  "barWidget": {
+    "displayName": "Agent Sessions",
+    "description": "Unified Claude and Antigravity conversation dashboard with live running-session badge.",
+    "category": "AI",
+    "aliases": [
+      "sessions",
+      "resume",
+      "conversations"
+    ],
+    "defaultSection": "right",
+    "allowMultiple": false
+  }
+}
