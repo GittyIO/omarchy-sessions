@@ -6,6 +6,8 @@ Browse your local sessions across workspaces, see which ones are currently runni
 
 ![Agent Sessions overlay](preview.png)
 
+![Bar widget with active session badge and tooltip](preview-bar.png)
+
 ## Features
 
 - **Bar widget** with a live badge showing how many Claude / Antigravity sessions are currently running (left-click to open the overlay, right-click to refresh).
