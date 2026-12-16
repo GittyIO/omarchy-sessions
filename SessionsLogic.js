@@ -24,7 +24,7 @@ function cleanPlain(value, maxLen) {
 }
 
 function isValidProvider(provider) {
-  return provider === "claude" || provider === "agy";
+  return provider === "claude" || provider === "codex" || provider === "agy";
 }
 
 function isValidSessionId(id) {
@@ -73,7 +73,7 @@ function matchesQuery(session, tokens) {
     session.hyprWorkspace || "",
     session.gitBranch || "",
     session.provider || "",
-    session.provider === "agy" ? "antigravity" : "claude",
+    session.provider === "agy" ? "antigravity" : "",
     session.id || ""
   ];
   if (Array.isArray(session.tags)) {
@@ -113,8 +113,7 @@ function filterSessions(sessions, filterMode, tagFilter, searchQuery, minAgeDays
       if (!archived) continue;
     } else {
       if (archived) continue;
-      if (mode === "claude" && s.provider !== "claude") continue;
-      if (mode === "agy" && s.provider !== "agy") continue;
+      if (isValidProvider(mode) && s.provider !== mode) continue;
       if (mode === "running" && !s.running) continue;
       if (mode === "pinned" && !s.pinned) continue;
     }

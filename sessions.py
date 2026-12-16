@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Collector and local metadata store for the gittyio.sessions Omarchy shell plugin.
 
-Reads Claude Code and Antigravity local conversation stores (read-only),
+Reads Claude Code, Codex and Antigravity local conversation stores (read-only),
 detects currently running sessions and maps them to Hyprland windows,
 and persists user decluttering metadata (pins, nicknames, tags, archive)
 outside the plugin directory so edits never trigger shell hot-reloads.
@@ -29,7 +29,7 @@ SESSION_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 TAG_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,31}$")
 WINDOW_ADDR_RE = re.compile(r"^0x[0-9a-fA-F]{1,32}$")
 SPECIAL_WS_NAME_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
-VALID_PROVIDERS = ("claude", "agy")
+VALID_PROVIDERS = ("claude", "agy", "codex")
 
 MAX_SESSIONS_PER_PROVIDER = 120
 MAX_TOTAL_SESSIONS = 200
@@ -59,6 +59,7 @@ def default_paths() -> dict[str, Path]:
     home = Path(os.environ.get("HOME") or str(Path.home()))
     return {
         "home": home,
+        "codex_dir": codex_home(home).resolve(),
         "agy_dir": Path(os.environ.get("AGY_DATA_DIR") or (home / ".gemini" / "antigravity-cli")),
         "claude_dir": Path(os.environ.get("CLAUDE_CONFIG_DIR") or (home / ".claude")),
         "meta_file": Path(
@@ -472,6 +473,147 @@ def is_claude_pid(pid: int) -> bool:
     return False
 
 
+def codex_home(home: Path) -> Path:
+    if os.environ.get("CODEX_HOME"):
+        return Path(os.environ["CODEX_HOME"])
+    try:
+        account = subprocess.check_output(
+            ["omarchy-agent-account-home", "codex"], text=True, timeout=1
+        ).strip()
+        if account:
+            return Path(account)
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return home / ".codex"
+
+
+def codex_open_ids(proc: Path, home: Path) -> set[str]:
+    ids = set()
+    for fd in (proc / "fd").glob("*"):
+        try:
+            path = fd.readlink()
+        except OSError:
+            continue
+        if path.parent == home / "thread-writer-locks" and path.suffix == ".lock":
+            sid = path.stem
+        elif path.is_relative_to(home / "sessions") and path.match("rollout-*.jsonl"):
+            sid = path.stem[-36:]
+        else:
+            continue
+        if validate_session_id(sid):
+            ids.add(sid)
+    return ids
+
+
+def codex_rows(home: Path, active: set[str]) -> list[sqlite3.Row]:
+    databases = sorted(
+        (p for p in home.glob("state_*.sqlite") if re.fullmatch(r"state_[0-9]{1,6}", p.stem)),
+        key=lambda p: int(p.stem[6:]), reverse=True,
+    )
+    for database in databases:
+        try:
+            db = sqlite3.connect(database.absolute().as_uri() + "?mode=ro", uri=True, timeout=0.2)
+            try:
+                db.row_factory = sqlite3.Row
+                columns = {r[1] for r in db.execute("PRAGMA table_info(threads)")}
+                name = "name" if "name" in columns else "NULL"
+                marks = ",".join("?" for _ in active) or "NULL"
+                return db.execute(f"""
+                    SELECT id, cwd, git_branch, updated_at, rollout_path, title,
+                           first_user_message, {name} AS display_name
+                    FROM threads WHERE archived = 0 AND source = 'cli'
+                    ORDER BY id IN ({marks}) DESC, updated_at DESC LIMIT ?
+                """, (*active, MAX_SESSIONS_PER_PROVIDER)).fetchall()
+            finally:
+                db.close()
+        except sqlite3.Error:
+            continue
+    return []
+
+
+def codex_messages(home: Path, path: Path, sid: str) -> list[dict[str, str]]:
+    try:
+        path = path.resolve()
+        if not (path.is_relative_to((home / "sessions").resolve())
+                and path.name.endswith(f"-{sid}.jsonl") and path.is_file()):
+            return []
+        with path.open("rb") as stream:
+            stream.seek(max(0, stream.seek(0, 2) - 512 * 1024))
+            lines = stream.read(512 * 1024).splitlines()
+    except (OSError, RuntimeError, ValueError):
+        return []
+
+    messages = []
+    for line in reversed(lines):
+        if b'event_msg' not in line:
+            continue
+        try:
+            event = json.loads(line)
+            payload = event["payload"]
+            if event["type"] != "event_msg":
+                continue
+            if payload["type"] == "item_completed":
+                item = payload["item"]
+                role = {"UserMessage": "user", "AgentMessage": "assistant"}[item["type"]]
+                body = " ".join(part.get("text", "") for part in item["content"])
+            else:
+                role = {"user_message": "user", "agent_message": "assistant"}[payload["type"]]
+                body = payload["message"]
+        except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
+            continue
+        text = sanitize_multiline(body, MAX_MSG_LEN)
+        if text:
+            messages.append({"role": role, "text": text})
+            if len(messages) == MAX_RECENT_MESSAGES:
+                break
+    return messages[::-1]
+
+
+def codex_turn_counts(home: Path, ids: list[str]) -> dict[str, int]:
+    history = home / "thread_history_1.sqlite"
+    if not ids or not history.is_file():
+        return {}
+    try:
+        db = sqlite3.connect(history.absolute().as_uri() + "?mode=ro", uri=True, timeout=0.2)
+        try:
+            marks = ",".join("?" for _ in ids)
+            return dict(db.execute(
+                f"SELECT thread_id, COUNT(*) FROM thread_turns WHERE thread_id IN ({marks}) GROUP BY thread_id",
+                ids,
+            ))
+        finally:
+            db.close()
+    except sqlite3.Error:
+        return {}
+
+
+def collect_codex_sessions(paths: dict[str, Path], live: dict) -> list[dict[str, Any]]:
+    home = paths["codex_dir"]
+    sessions = []
+    rows = codex_rows(home, {sid for provider, sid in live if provider == "codex"})
+    counts = codex_turn_counts(home, [row["id"] for row in rows])
+    for row in rows:
+        sid = validate_session_id(row["id"])
+        if not sid:
+            continue
+        info = live.get(("codex", sid), {})
+        recent = codex_messages(home, Path(str(row["rollout_path"])), sid)
+        title = sanitize_text(row["display_name"] or row["title"] or row["first_user_message"] or sid, MAX_TITLE_LEN)
+        prompt = next((m["text"] for m in reversed(recent) if m["role"] == "user"), row["first_user_message"])
+        snippet = sanitize_text(prompt, MAX_SNIPPET_LEN)
+        sessions.append({
+            "provider": "codex", "id": sid, "title": title,
+            "snippet": snippet if snippet != title else "",
+            "workspace": str(row["cwd"] or "")[:4096],
+            "gitBranch": sanitize_text(row["git_branch"], 120),
+            "updatedAtMs": clamp_timestamp_ms(row["updated_at"] * 1000 if isinstance(row["updated_at"], int) else 0),
+            "count": counts.get(sid, 0), "countKind": "turns", "recentMessages": recent,
+            "running": bool(info), "windowAddress": info.get("windowAddress", ""),
+            "hyprWorkspace": info.get("hyprWorkspace", ""),
+        })
+    return sessions
+
+
 def detect_live_sessions(paths: dict[str, Path], include_windows: bool = True) -> dict[tuple[str, str], dict[str, Any]]:
     """Return {(provider, session_id): {pid, windowAddress, hyprWorkspace}} for running sessions."""
     live: dict[tuple[str, str], dict[str, Any]] = {}
@@ -543,7 +685,7 @@ def detect_live_sessions(paths: dict[str, Path], include_windows: bool = True) -
             except Exception:
                 continue
 
-    # 3. Fallback for running claude CLI processes invoked with --resume <id>
+    # 3. Open Codex threads and Claude processes invoked with --resume <id>.
     try:
         for proc_dir in glob.glob("/proc/[0-9]*"):
             pid = int(os.path.basename(proc_dir))
@@ -557,6 +699,14 @@ def detect_live_sessions(paths: dict[str, Path], include_windows: bool = True) -
             if not argv:
                 continue
             exe = os.path.basename(argv[0])
+            if exe == "codex":
+                for sid in codex_open_ids(Path(proc_dir), paths["codex_dir"]):
+                    win = map_pid_to_window(pid, clients_by_pid) if include_windows else None
+                    live[("codex", sid)] = {
+                        "pid": pid,
+                        "windowAddress": win["address"] if win else "",
+                        "hyprWorkspace": win["workspace"] if win else "",
+                    }
             if exe == "claude" and "--chrome-native-host" not in argv:
                 for idx, arg in enumerate(argv):
                     if arg in ("--resume", "-r") and idx + 1 < len(argv):
@@ -985,7 +1135,11 @@ def build_workspaces_list(sessions: list[dict[str, Any]], home: Path) -> list[st
 def cmd_list(paths: dict[str, Path]) -> dict[str, Any]:
     live = detect_live_sessions(paths, include_windows=True)
     meta = load_metadata(paths["meta_file"])
-    sessions = collect_agy_sessions(paths, live) + collect_claude_sessions(paths, live)
+    sessions = (
+        collect_agy_sessions(paths, live)
+        + collect_claude_sessions(paths, live)
+        + collect_codex_sessions(paths, live)
+    )
 
     for s in sessions:
         key = f"{s['provider']}:{s['id']}"
@@ -1054,9 +1208,15 @@ def cmd_live_count(paths: dict[str, Path]) -> dict[str, Any]:
         1 for prov, sid in live
         if prov == "claude" and not (meta.get(f"claude:{sid}") or {}).get("archived", False)
     )
+    active = {sid for provider, sid in live if provider == "codex"}
+    codex_count = sum(
+        1 for row in codex_rows(paths["codex_dir"], active)
+        if row["id"] in active and not meta.get(f"codex:{row['id']}", {}).get("archived")
+    ) if active else 0
     agy_count = len(visible_agy)
     return {
-        "liveCount": claude_count + agy_count,
+        "liveCount": claude_count + agy_count + codex_count,
+        "codexCount": codex_count,
         "claudeCount": claude_count,
         "agyCount": agy_count,
     }
@@ -1194,6 +1354,27 @@ def cmd_bulk_set_meta(paths: dict[str, Path], args: argparse.Namespace) -> dict[
     return {"ok": True, "updated": len(valid_keys), "skipped": skipped, "keys": valid_keys}
 
 
+def list_folders(raw: str, home: Path) -> dict[str, Any]:
+    if raw == "~" or raw.startswith("~/"):
+        raw = str(home) + raw[1:]
+    if not raw.startswith("/") or re.search(r"[\x00-\x1f\x7f]", raw):
+        raise ValueError("Invalid folder path")
+    path = Path(raw).resolve(strict=True)
+    if not path.is_dir() or not os.access(path, os.X_OK | os.R_OK):
+        raise ValueError("Folder unavailable")
+    folders = []
+    with os.scandir(path) as entries:
+        for entry in entries:
+            if entry.name.startswith(".") or re.search(r"[\x00-\x1f\x7f]", entry.name):
+                continue
+            try:
+                if entry.is_dir():
+                    folders.append(entry.path)
+            except OSError:
+                continue
+    return {"path": str(path), "parent": str(path.parent), "folders": sorted(folders, key=str.casefold)}
+
+
 def cmd_focus(args: argparse.Namespace) -> dict[str, Any]:
     return focus_window(args.address)
 
@@ -1201,6 +1382,7 @@ def cmd_focus(args: argparse.Namespace) -> dict[str, Any]:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Omarchy Agent Sessions backend")
     sub = parser.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("folders").add_argument("--path", required=True)
     sub.add_parser("list")
     sub.add_parser("live-count")
 
@@ -1227,7 +1409,9 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     paths = default_paths()
     try:
-        if args.cmd == "list":
+        if args.cmd == "folders":
+            result = list_folders(args.path, paths["home"])
+        elif args.cmd == "list":
             result = cmd_list(paths)
         elif args.cmd == "live-count":
             result = cmd_live_count(paths)

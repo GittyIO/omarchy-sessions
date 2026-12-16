@@ -54,6 +54,7 @@ class TestCollectorsAndMetadata(unittest.TestCase):
         root = Path(self.tmp.name)
         self.paths = {
             "home": root,
+            "codex_dir": root / ".codex",
             "agy_dir": root / ".gemini" / "antigravity-cli",
             "claude_dir": root / ".claude",
             "meta_file": root / ".local" / "state" / "omarchy" / "gittyio-sessions.json",
@@ -203,6 +204,67 @@ class TestCollectorsAndMetadata(unittest.TestCase):
         self.assertFalse(res2["meta"]["pinned"])
         self.assertTrue(res2["meta"]["archived"])
         self.assertEqual(res2["meta"]["tags"], [])
+
+    def test_codex_threads_and_window(self):
+        home = self.paths["codex_dir"]
+        folder = home / "sessions"
+        folder.mkdir(parents=True)
+        sid = "00000000-0000-0000-0000-000000000001"
+        log = folder / f"rollout-date-{sid}.jsonl"
+        def event(kind, text):
+            item = {"type": kind, "content": [{"text": text}]}
+            return json.dumps({"type": "event_msg", "payload": {"type": "item_completed", "item": item}})
+        log.write_text("\n".join([event("UserMessage", "question"), event("CommandExecution", "private"),
+                                  event("AgentMessage", "reply"), "{broken"]))
+        db = sqlite3.connect(home / "state_5.sqlite")
+        db.execute("CREATE TABLE threads(id, source, archived, title, name, first_user_message, cwd, updated_at, git_branch, rollout_path)")
+        for key, source, archived in [(sid, "cli", 0), ("child", "subagent", 0), ("old", "cli", 1)]:
+            db.execute("INSERT INTO threads VALUES(?,?,?,?,?,?,?,?,?,?)",
+                       (key, source, archived, "title", "Renamed", "first", "/work", 1700000000, "main", str(log)))
+        db.commit()
+        db.close()
+        proc = home / "123"
+        (proc / "fd").mkdir(parents=True)
+        (proc / "fd/1").symlink_to(log)
+        (proc / "fd/2").symlink_to(home / "thread-writer-locks" / (sid + ".lock"))
+        self.assertEqual(sessions.codex_open_ids(proc, home), {sid})
+        self.assertEqual(sessions.codex_messages(folder, log, sid), [])
+        live = {("codex", sid): {"windowAddress": "0x12"}, ("codex", "child"): {}}
+        with mock.patch.object(sessions, "detect_live_sessions", return_value=live):
+            row, = sessions.cmd_list(self.paths)["sessions"]
+            self.assertEqual(row["title"], "Renamed")
+            self.assertEqual(row["windowAddress"], "0x12")
+            self.assertEqual(row["updatedAtMs"], 1700000000000)
+            self.assertEqual([m["text"] for m in row["recentMessages"]], ["question", "reply"])
+            self.assertEqual(sessions.cmd_live_count(self.paths)["codexCount"], 1)
+            sessions.save_metadata(self.paths["meta_file"], {"codex:" + sid: {"archived": True}})
+            self.assertEqual(sessions.cmd_live_count(self.paths)["codexCount"], 0)
+
+    def test_folder_browser_and_launch(self):
+        home = self.paths["home"]
+        work = home / "Work"
+        folder = work / "two words $(false)"
+        folder.mkdir()
+        (work / "file").touch()
+        self.assertEqual(sessions.list_folders("~/Work", home)["folders"], [str(folder)])
+        self.assertEqual(sessions.list_folders(str(folder), home)["parent"], str(work))
+        for bad in ["relative", "~/Work/file", "~/missing", ""]:
+            with self.assertRaises((ValueError, OSError)):
+                sessions.list_folders(bad, home)
+        terminal = home / "omarchy-launch-tui"
+        terminal.write_text('#!/bin/bash\nprintf "%s\\n" "$PWD" "$@"\n')
+        terminal.chmod(0o700)
+        for name in ("omarchy-cmd-missing", "omarchy-notification-send"):
+            (home / name).symlink_to("/usr/bin/false")
+        env = {"CLAUDE_CONFIG_DIR": str(home / ".claude"), "HOME": str(home), "PATH": f"{home}:/usr/bin", "CODEX_HOME": str(home / ".codex")}
+        def launch(*args):
+            return subprocess.run([PLUGIN_DIR / "launch-session.sh", *args], env=env, text=True, capture_output=True)
+        for provider in sessions.VALID_PROVIDERS:
+            result = launch("new", provider, str(folder))
+            self.assertEqual(result.stdout.splitlines(), [str(folder), "--app-id=org.omarchy.agent", provider], result.stderr)
+        self.assertEqual(launch("resume", "codex", "abc", str(folder)).stdout.splitlines()[-3:], ["codex", "resume", "abc"])
+        self.assertNotEqual(launch("new", "codex", str(work / "missing")).returncode, 0)
+        self.assertNotEqual(launch("resume", "codex", "--bad", str(folder)).returncode, 0)
 
     def test_live_count_excludes_subagents_and_archived(self) -> None:
         self._create_agy_db()
@@ -577,6 +639,9 @@ assert.strictEqual(isValidSessionId('ca77f08b-d76a-4481-971e-59638e2f257e'), tru
 assert.strictEqual(isValidSessionId('../bad'), false);
 assert.strictEqual(isValidWindowAddress('0x55f34b7a8ef0'), true);
 assert.strictEqual(isValidWindowAddress('0x1;id'), false);
+const codex = { id: 'c1', provider: 'codex', recentMessages: [{text: 'needle'}] };
+assert.deepStrictEqual(filterSessions([codex], 'codex', '', 'needle'), [codex]);
+assert.deepStrictEqual(filterSessions([codex], 'agy', '', ''), []);
 const filtered = filterSessions([
   { id: 'a1', provider: 'claude', title: 'OneDrive work', hyprWorkspace: 'special:minimized', updatedAtMs: 100, pinned: false, running: false, archived: false, tags: ['onedrive'] },
   { id: 'a2', provider: 'agy', title: 'Plugin', hyprWorkspace: '1', updatedAtMs: 50, pinned: true, running: false, archived: false, tags: [] },

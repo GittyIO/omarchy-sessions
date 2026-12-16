@@ -43,6 +43,11 @@ resolve_agent_command() {
   load_launch_settings
 
   case "$provider" in
+  codex)
+    agent="codex"
+    cmd=(codex)
+    [[ -n $session_id ]] && cmd+=(resume "$session_id")
+    ;;
   agy)
     agent="agy"
     cmd=(agy)
@@ -77,9 +82,13 @@ resolve_agent_command() {
     done
   fi
 
-  if [[ $agent == "claude" ]]; then
+  if [[ $agent == "claude" || $agent == "codex" ]]; then
     local home_env="CLAUDE_CONFIG_DIR"
     local account_pin="OMARCHY_AGENT_CLAUDE_HOME"
+    if [[ $agent == "codex" ]]; then
+      home_env="CODEX_HOME"
+      account_pin="OMARCHY_AGENT_CODEX_HOME"
+    fi
     if [[ -v $account_pin && ${!home_env:-} == "${!account_pin}" ]]; then
       unset "$home_env"
     fi
@@ -130,7 +139,10 @@ resume)
 new)
   provider="${1:-}"
   workspace="${2:-}"
-  cd_workspace "$workspace"
+  if [[ $workspace != /* ]] || ! cd -- "$workspace"; then
+    omarchy-notification-send -u low "Workspace unavailable" "Choose an existing folder and try again." || true
+    exit 1
+  fi
   resolve_agent_command "$provider" ""
   exec omarchy-launch-tui --app-id=org.omarchy.agent "${RESOLVED_CMD[@]}"
   ;;

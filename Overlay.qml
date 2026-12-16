@@ -25,11 +25,11 @@ Item {
   property var filteredSessions: []
   property var availableTags: []
   property var workspaces: []
-  property int workspaceIndex: 0
+  property string chosenWorkspace: ""
   property int liveCount: 0
   property real nowMs: Date.now()
 
-  property string filterMode: "all" // all | claude | agy | running | pinned | archived
+  property string filterMode: "all" // all | codex | claude | agy | running | pinned | archived
   property string tagFilter: ""
   property string searchQuery: ""
   property int minAgeDays: 0 // 0 | 7 | 14 | 30
@@ -67,9 +67,7 @@ Item {
   readonly property var currentSession: (selectedIndex >= 0 && selectedIndex < filteredSessions.length)
     ? filteredSessions[selectedIndex]
     : null
-  readonly property string activeWorkspace: (workspaces.length > 0 && workspaceIndex >= 0 && workspaceIndex < workspaces.length)
-    ? workspaces[workspaceIndex]
-    : homeDir
+  readonly property string activeWorkspace: chosenWorkspace || workspaces[0] || homeDir
 
   Commons.Translations {
     id: strings
@@ -82,12 +80,13 @@ Item {
   }
 
   function providerIconUrl(provider) {
+    if (provider === "codex") return Qt.resolvedUrl("assets/codex.svg")
     if (provider === "claude") return Qt.resolvedUrl("assets/claude.svg")
     return Qt.resolvedUrl(root.isLightSurface ? "assets/agy-light.svg" : "assets/agy.svg")
   }
 
   function providerLabel(provider) {
-    return provider === "claude" ? strings.t("provider.claude") : strings.t("provider.agy")
+    return strings.t("provider." + provider)
   }
 
   function formattedTimestamp(ms) {
@@ -138,6 +137,7 @@ Item {
     root.exitSelectMode()
     root.renameOpen = false
     root.tagInputOpen = false
+    picker.visible = false
     root.opened = false
   }
 
@@ -356,11 +356,6 @@ Item {
     metaProc.running = true
   }
 
-  function cycleWorkspace() {
-    if (root.workspaces.length <= 1) return
-    root.workspaceIndex = (root.workspaceIndex + 1) % root.workspaces.length
-  }
-
   function activateSession(session, forceNewTerminal) {
     if (!session) return
     if (!Logic.isValidProvider(session.provider) || !Logic.isValidSessionId(session.id)) return
@@ -460,6 +455,13 @@ Item {
   }
 
   function handleGlobalKey(event) {
+    if (picker.visible) {
+      if (event.key === Qt.Key_Escape) {
+        picker.dismiss()
+        event.accepted = true
+      }
+      return
+    }
     if (root.renameOpen) {
       if (event.key === Qt.Key_Escape) {
         root.renameOpen = false
@@ -575,7 +577,6 @@ Item {
           root.liveCount = isFinite(count) ? Math.max(0, Math.floor(count)) : 0
           if (Array.isArray(parsed.workspaces) && parsed.workspaces.length > 0) {
             root.workspaces = parsed.workspaces
-            if (root.workspaceIndex >= root.workspaces.length) root.workspaceIndex = 0
           }
         } catch (e) {
           // Keep last known sessions on transient parse error
@@ -663,6 +664,180 @@ Item {
 
         Keys.priority: Keys.BeforeItem
         Keys.onPressed: function(event) { root.handleGlobalKey(event) }
+
+        Rectangle {
+          id: picker
+          anchors.fill: parent
+          z: 20
+          color: root.background
+          visible: false
+          property var listing: ({})
+          property bool choosing: false
+          property bool failed: false
+
+          function browse(path, choose) {
+            if (folders.running) return
+            choosing = choose
+            failed = false
+            folderField.forceActiveFocus()
+            folderField.text = path
+            folders.command = ["python3", root.backendScript, "folders", "--path=" + path]
+            folders.running = true
+          }
+
+          function dismiss() {
+            visible = false
+            searchField.forceActiveFocus()
+          }
+
+          Process {
+            id: folders
+            stdout: StdioCollector {
+              waitForEnd: true
+              onStreamFinished: {
+                if (!picker.visible) return
+                var result = {}
+                try { result = JSON.parse(text) } catch (e) {}
+                if (!result.path) {
+                  picker.failed = true
+                  folderField.forceActiveFocus()
+                  return
+                }
+                if (picker.choosing) {
+                  root.chosenWorkspace = result.path
+                  picker.dismiss()
+                  return
+                }
+                picker.listing = result
+                folderField.text = result.path
+                folderList.positionViewAtBeginning()
+                folderField.forceActiveFocus()
+                folderField.selectAll()
+              }
+            }
+          }
+
+          MouseArea { anchors.fill: parent }
+
+          PlainText {
+            id: pickerHeading
+            text: strings.t("workspace.title")
+            font.bold: true
+          }
+
+          TextField {
+            id: folderField
+            anchors.top: pickerHeading.bottom
+            anchors.topMargin: Style.spacing.md
+            anchors.left: parent.left
+            anchors.right: browseButton.left
+            anchors.rightMargin: Style.spacing.sm
+            height: Style.space(34)
+            foreground: root.foreground
+            accent: root.accent
+            readOnly: folders.running
+            placeholderText: strings.t("workspace.placeholder")
+            onAccepted: picker.browse(text, true)
+          }
+
+          Button {
+            id: browseButton
+            anchors.right: parent.right
+            anchors.top: folderField.top
+            height: folderField.height
+            bordered: true
+            text: strings.t("workspace.browse")
+            onClicked: picker.browse(folderField.text, false)
+          }
+
+          Row {
+            id: navigation
+            anchors.top: folderField.bottom
+            anchors.topMargin: Style.spacing.md
+            spacing: Style.spacing.sm
+            Button {
+              text: strings.t("workspace.up")
+              bordered: true
+              onClicked: picker.browse(picker.listing.parent || root.homeDir, false)
+            }
+            Button {
+              text: strings.t("workspace.home")
+              bordered: true
+              onClicked: picker.browse(root.homeDir, false)
+            }
+            Button {
+              text: strings.t("workspace.known")
+              bordered: true
+              onClicked: {
+                if (folders.running) return
+                picker.listing = { folders: root.workspaces }
+                picker.failed = false
+                folderList.positionViewAtBeginning()
+              }
+            }
+          }
+
+          ListView {
+            id: folderList
+            anchors.top: navigation.bottom
+            anchors.bottom: pickerFooter.top
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.topMargin: Style.spacing.md
+            anchors.bottomMargin: Style.spacing.md
+            clip: true
+            model: picker.listing.folders || []
+            ScrollBar.vertical: ScrollBar {}
+            delegate: Rectangle {
+              required property string modelData
+              width: folderList.width
+              height: Style.space(34)
+              radius: root.cornerRadius / 2
+              color: folderMouse.containsMouse ? root.selectedBackground : "transparent"
+              PlainText {
+                anchors.fill: parent
+                anchors.leftMargin: Style.spacing.md
+                verticalAlignment: Text.AlignVCenter
+                elide: Text.ElideMiddle
+                text: "󰉋  " + (picker.listing.path ? modelData.split("/").pop() : modelData)
+                color: folderMouse.containsMouse ? root.selectedText : root.foreground
+              }
+              MouseArea {
+                id: folderMouse
+                anchors.fill: parent
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                onClicked: picker.browse(modelData, false)
+              }
+            }
+          }
+
+          Row {
+            id: pickerFooter
+            anchors.bottom: parent.bottom
+            anchors.right: parent.right
+            spacing: Style.spacing.sm
+            Button {
+              text: strings.t("action.cancel")
+              bordered: true
+              onClicked: picker.dismiss()
+            }
+            Button {
+              text: strings.t("workspace.choose")
+              selected: true
+              onClicked: picker.browse(folderField.text, true)
+            }
+          }
+
+          PlainText {
+            anchors.left: parent.left
+            anchors.right: pickerFooter.left
+            anchors.verticalCenter: pickerFooter.verticalCenter
+            elide: Text.ElideRight
+            color: picker.failed ? root.accent : root.mutedText
+            text: picker.failed ? strings.t("workspace.error") : strings.t("workspace.hint")
+          }
+        }
 
         // 0. PLUGIN TITLE HEADER: Friendly name + plugin ID badge + live count + close
         Item {
@@ -823,10 +998,17 @@ Item {
               height: parent.height
               bordered: true
               iconText: "󰉋"
-              text: Logic.cleanPlain(Logic.shortWorkspace(root.activeWorkspace, root.homeDir), 22)
+              text: {
+                var path = Logic.shortWorkspace(root.activeWorkspace, root.homeDir)
+                return path.length > 22 ? "…" + path.slice(-21) : path
+              }
               tooltipText: Logic.cleanPlain(strings.t("workspace.tooltip") + ": " + root.activeWorkspace, 140)
               fontSize: Style.font.bodySmall
-              onClicked: root.cycleWorkspace()
+              onClicked: {
+                picker.listing = {}
+                picker.visible = true
+                picker.browse(root.activeWorkspace, false)
+              }
             }
 
             Button {
@@ -835,6 +1017,14 @@ Item {
               text: strings.t("action.newClaude")
               fontSize: Style.font.bodySmall
               onClicked: root.startNewSession("claude")
+            }
+
+            Button {
+              height: parent.height
+              bordered: true
+              text: strings.t("action.newCodex")
+              fontSize: Style.font.bodySmall
+              onClicked: root.startNewSession("codex")
             }
 
             Button {
@@ -885,6 +1075,7 @@ Item {
                 model: [
                   { key: "all", label: strings.t("filter.all") },
                   { key: "claude", label: strings.t("filter.claude") },
+                  { key: "codex", label: strings.t("filter.codex") },
                   { key: "agy", label: strings.t("filter.agy") },
                   { key: "running", label: strings.t("filter.running") },
                   { key: "pinned", label: strings.t("filter.pinned") },
